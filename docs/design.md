@@ -1,6 +1,6 @@
 # home-infra 設計書 v1
 
-最終更新: 2026-11-25
+最終更新: 2026-12-06
 
 このマシン（家の Ryzen / RTX 5060 Ti、以下 **home**）を、**趣味・仕事の開発基盤**と**生活支援システム（life-os）の常駐先**として運用するための設計。
 
@@ -52,7 +52,7 @@
 - BIOS で停電後の自動起動（AC Power Recovery = ON）を設定する
 - SSH はパスワード認証を無効にして鍵認証のみにする。Tailscale 経由でのみ接続する
 - air24 の `~/.ssh/config` に `Host home` を設定する。VS Code / Cursor の Remote-SSH、tmux を使う
-- 開発中のサーバーは `http://home:<port>`（MagicDNS）で確認する
+- 開発中のサーバーは `tailscale serve` で HTTPS に出して確認する（§2.6）
 
 ### 2.2 Docker（仕事・趣味）
 - air24 から `docker buildx create --name home --driver docker-container ssh://home` でリモートビルダーを登録し、`docker buildx use home` で切り替える
@@ -92,6 +92,14 @@ tailnet は lab と home で別。home を lab 側の tailnet に Share して�
 ### 2.5 バックアップ
 - life-os の DB と home の設定を、restic で毎日バックアップする（送り先は未決定）
 - （将来）lab から home へのバックアップを受け取る append-only の rest-server。DECISIONS.md の「後で足すもの」
+
+### 2.6 開発環境と検証基盤（agent-devkit）
+Mac からは SSH（mosh + tmux）で home に入り、開発をすべて home で行う。ツール・dotfiles・Claude Code の hook・検証基盤・雛形は、機械に依存しないので別のリポジトリ [agent-devkit](https://github.com/nktykst/agent-devkit) で管理する。ここでは、ホスト側に要ることだけを扱う。
+
+- **mosh**: ufw で `tailscale0` からの UDP 60000–60010 だけを許可する（root 用スクリプト）
+- **アプリの公開**: 開発中のアプリと検証の証拠は `127.0.0.1` で待ち受け、`tailscale serve` で tailnet に HTTPS で出す。ufw にポートの範囲は開けない。一般ユーザーが serve を実行できるよう、`tailscale set --operator=<user>` を root で実行しておく（`host/phase0-root.sh` で済んでいる）。tailnet の管理画面で MagicDNS と HTTPS 証明書を有効にする（手作業）
+- **Docker のポート**: Docker が公開したポートは ufw を通らず、LAN 全体に出てしまう。compose の `ports:` は必ず `127.0.0.1:` に bind する（§2.2 のミラーとレジストリも、この形になっている）。書き換えられない仕事の案件や `docker run -p` に備えて、dockerd の `daemon.json` に `"ip": "127.0.0.1"` を設定し、IP を書かずに公開したポートの既定の bind 先にする
+- **確認**: ufw と tailscaled の iptables のチェーンが期待どおりに働いているかを、実際に外から試して確かめる。tailnet の別の端末から、許可していないポートに届かないこと。LAN から 22 番と mosh のポートに届かないこと
 
 ## 3. 生活支援: life-os を育てる
 
@@ -176,6 +184,8 @@ life-os/                    # アプリ本体（別リポジトリ。home に cl
 
 ## 5. フェーズ
 
+表は追加した順に並んでいる。番号は依存関係の順を表す（例: 1.5 は 1 の後、2 の前に行える）。
+
 | Phase | 内容 | 完了条件 |
 |---|---|---|
 | 0 | 常時稼働、SSH の強化、Docker のリモートビルダー・ミラー・レジストリ | air24 で `docker buildx build` すると home で実行され、2 回目以降はキャッシュが効く |
@@ -183,6 +193,7 @@ life-os/                    # アプリ本体（別リポジトリ。home に cl
 | 2 | life-os を home で稼働（Discord、Claude Code headless、Ollama）+ 起床・食事の時刻管理 | 起床・食事の記録が 1 週間分溜まり、通知が届く |
 | 3 | Gmail（Slack の通知を含む）→ TODO、Google カレンダー | 毎朝 TODO が届き、誤抽出が少ない |
 | 4 | Kitchen（レシート・冷蔵庫）→ 献立・買い物リスト | 店で買い物リストを使える |
+| 1.5 | agent-devkit のためのホスト側の準備（ufw で mosh を許可、外からの到達性の確認） | UDP 60000–60010 が tailscale0 からだけ届く（mosh でのログインは agent-devkit の Phase 1 で確かめる）/ tailnet の別の端末から許可していないポートに届かない / LAN から 22 番・mosh のポート・Docker の公開ポート（5000、5001）に届かない / `docker run -p 8080:80` が 127.0.0.1 にだけ bind される |
 | 0.5 | 夜間の電源オフと RTC での起動、機械学習の環境 | `SHUTDOWN_AT` に電源が切れ、`WAKE_AT` に起動し、GPU で雛形の学習が動く |
 | 5 | バックアップ、監視（Discord 通知）、lab からのバックアップ受け取り | 復元の演習が 1 回成功する |
 
