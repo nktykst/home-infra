@@ -99,7 +99,7 @@ Mac からは SSH（mosh + tmux）で home に入り、開発をすべて home �
 - **mosh**: ufw で `tailscale0` からの UDP 60000–60010 だけを許可する（root 用スクリプト）
 - **アプリの公開**: 開発中のアプリと検証の証拠は `127.0.0.1` で待ち受け、`tailscale serve` で tailnet に HTTPS で出す。ufw にポートの範囲は開けない。一般ユーザーが serve を実行できるよう、`tailscale set --operator=<user>` を root で実行しておく（`host/phase0-root.sh` で済んでいる）。tailnet の管理画面で MagicDNS と HTTPS 証明書を有効にする（手作業）
 - **Docker のポート**: Docker が公開したポートは ufw を通らず、LAN 全体に出てしまう。compose の `ports:` は必ず `127.0.0.1:` に bind する（§2.2 のミラーとレジストリも、この形になっている）。書き換えられない仕事の案件や `docker run -p` に備えて、dockerd の `daemon.json` に `"ip": "127.0.0.1"` を設定し、IP を書かずに公開したポートの既定の bind 先にする。`ip` は既定の bridge にしか効かず、compose などが作るユーザー定義のネットワークでは 0.0.0.0 に bind される（確認済み）ので、`default-network-opts` で bridge の `com.docker.network.bridge.host_binding_ipv4` も 127.0.0.1 にする。これは新しく作るネットワークにだけ効くので、既存のネットワークは作り直す（`host/devkit-root.sh` が一覧を出す）
-- **tailnet 内の通信**: tailscaled の iptables のチェーン（`ts-input`）は ufw より先に評価され、`tailscale0` からの通信をすべて受け入れる（確認済み）。このため ufw では tailnet 内のポートを絞れず、tailnet の端末からは home のどのポートにも届く。今の tailnet には自分の端末しかないので、**Tailscale の ACL は入れない**。他の人と共有するときに ACL で絞る。LAN からの通信は ufw で止まる（既定で incoming を拒否し、SSH は tailscale0 からだけ許可する。LAN からの SSH を許すルールも消した）
+- **tailnet 内の通信**: tailscaled の iptables のチェーン（`ts-input`）は ufw より先に評価され、`tailscale0` からの通信をすべて受け入れる（確認済み）。このため ufw では tailnet 内のポートを絞れず、tailnet の端末からは、0.0.0.0 か tailscale の IP で待ち受けているポートにすべて届く（127.0.0.1 で待ち受けるものは `tailscale serve` を通したものだけが届く）。mosh の項の ufw ルールも、`ts-input` がある間は冗長になる。今の tailnet には自分の端末しかないので、**Tailscale の ACL は入れない**。他の人と共有するときに ACL で絞る。LAN からホストへの通信は ufw で止まる（既定で incoming を拒否し、SSH は tailscale0 からだけ許可する。LAN からの SSH を許すルールも消した）。Docker の公開ポートは ufw を通らないので、上の 127.0.0.1 への bind で防ぐ
 
 ## 3. 生活支援: life-os を育てる
 
