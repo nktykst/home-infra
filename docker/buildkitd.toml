@@ -1,0 +1,18 @@
+# home の BuildKit ビルダー(buildx の docker-container ドライバ、network=host)の設定。
+# home 上でも Mac からでも同じファイルを --buildkitd-config に渡す。
+
+[registry."docker.io"]
+  mirrors = ["localhost:5000"]
+
+[registry."localhost:5000"]
+  http = true
+
+[registry."localhost:5001"]
+  http = true
+
+[worker.oci]
+  gc = true
+  # 新しい書式 (BuildKit v0.17+)
+  reservedSpace = "20GB"
+  maxUsedSpace = "150GB"
+  minFreeSpace = "100GB"

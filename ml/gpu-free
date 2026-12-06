@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# 学習前に VRAM を空ける: Ollama に載っているモデルをすべて降ろし、GPU の使用状況を表示する。
+set -euo pipefail
+for m in $(curl -s localhost:11434/api/ps | python3 -c 'import json,sys;print(" ".join(x["name"] for x in json.load(sys.stdin).get("models",[])))'); do
+  ollama stop "$m" && echo "unloaded $m"
+done
+nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader
+nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader

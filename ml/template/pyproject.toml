@@ -1,0 +1,14 @@
+[project]
+name = "ml-template"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["torch>=2.9", "numpy", "tensorboard"]
+
+# RTX 5060 Ti (Blackwell, sm_120) は CUDA 12.8 以降のビルドが必要。ドライバは CUDA 13.2 対応。
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }

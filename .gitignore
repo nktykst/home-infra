@@ -1,0 +1,10 @@
+.env
+*.env
+secrets/
+data/
+result
+result-*
+
+# 個人の値・メモ (公開しない)。雛形は local.example/
+/local/
+/CLAUDE.local.md

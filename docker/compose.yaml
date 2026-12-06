@@ -1,0 +1,28 @@
+# home の Docker 基盤: Docker Hub ミラー(:5000) と 自宅用レジストリ(:5001)
+# どちらも 127.0.0.1 にだけ公開し、tailnet へは `tailscale serve` で出す(host/phase0-root.sh)。
+name: infra
+
+services:
+  mirror:
+    image: registry:3.0.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:5000:5000"]
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://registry-1.docker.io
+      REGISTRY_PROXY_TTL: 336h          # 14 日使われなければ削除
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+      OTEL_TRACES_EXPORTER: none
+    volumes: [mirror:/var/lib/registry]
+
+  registry:
+    image: registry:3.0.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:5001:5000"]
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+      OTEL_TRACES_EXPORTER: none
+    volumes: [registry:/var/lib/registry]
+
+volumes:
+  mirror:
+  registry:

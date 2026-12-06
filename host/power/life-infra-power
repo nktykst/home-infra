@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# 夜間の電源オフと RTC での自動起動。
+#   life-infra-power warn     警告を出す (timer から)
+#   life-infra-power off      今夜の電源オフ (timer から。stay が入っていればスキップ)
+#   life-infra-power stay     今夜だけ電源オフをスキップ (一般ユーザーで実行可。journal に記録)
+#   life-infra-power status   次の電源オフ・起動時刻を表示
+set -euo pipefail
+. /etc/life-infra/power.conf
+STATE=/var/lib/life-infra
+TODAY=$(date +%F)
+
+next_wake() {
+  local now t; now=$(date +%s); t=$(date -d "today $WAKE_AT" +%s)
+  (( t > now )) || t=$(date -d "tomorrow $WAKE_AT" +%s)
+  echo "$t"
+}
+
+notify_all() {
+  local msg=$1
+  wall "$msg" 2>/dev/null || true
+  for uid_dir in /run/user/*; do
+    local uid=${uid_dir##*/} user; user=$(id -nu "$uid" 2>/dev/null) || continue
+    [[ -S $uid_dir/bus ]] || continue
+    runuser -u "$user" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$uid_dir/bus" \
+      notify-send -u critical "life-infra" "$msg" 2>/dev/null || true
+  done
+  # Discord への予告は life-os (/jobs/rhythm/power_warn) が送る。webhook は life-os が無いときの保険
+  if [[ -n "${DISCORD_WEBHOOK_URL:-}" ]]; then
+    curl -fsS -m 10 -H 'Content-Type: application/json' \
+      -d "$(printf '{"content":"%s"}' "$msg")" "$DISCORD_WEBHOOK_URL" >/dev/null || true
+  fi
+}
+[[ -f /etc/life-infra/power.env ]] && . /etc/life-infra/power.env
+
+case "${1:-status}" in
+  warn)
+    if [[ "$(cat $STATE/stay-on 2>/dev/null)" == "$TODAY" ]]; then exit 0; fi
+    notify_all "$SHUTDOWN_AT に電源を切ります。作業を保存してください(今夜だけ延期: life-infra-power stay)" ;;
+  off)
+    if [[ "$(cat $STATE/stay-on 2>/dev/null)" == "$TODAY" ]]; then
+      echo "stay-on が設定されているので今夜はスキップ"; logger -t life-infra-power "skip: stay-on $TODAY"; exit 0
+    fi
+    t=$(next_wake)
+    rtcwake -m no -u -t "$t"
+    logger -t life-infra-power "poweroff; wake at $(date -d @"$t" '+%F %T')"
+    systemctl poweroff --ignore-inhibitors ;;  # WARN_AT に予告済み。GNOME の抑止は無視する
+  stay)
+    echo "$TODAY" > $STATE/stay-on
+    logger -t life-infra-power "stay-on requested by ${SUDO_USER:-$USER} for $TODAY"
+    # life-os の生活ログに「夜更かし」として記録 (落ちていても延期自体は行う)
+    echo "今夜 ($TODAY) の電源オフをスキップします"
+    if curl -fsS -m 5 -H 'Content-Type: application/json' -d '{"kind":"stay"}' \
+      http://127.0.0.1:8765/rhythm >/dev/null 2>&1; then
+      echo "生活ログ (life-os) に夜更かしとして記録しました"
+    else
+      echo "(life-os に記録できませんでした)"
+    fi ;;
+  status)
+    echo "電源オフ: $SHUTDOWN_AT (警告 $WARN_AT) / 自動起動: $WAKE_AT"
+    [[ "$(cat $STATE/stay-on 2>/dev/null)" == "$TODAY" ]] && echo "今夜はスキップ予定 (stay-on)"
+    systemctl list-timers 'life-infra-power-*' --no-pager | head -4 ;;
+  *) echo "usage: $0 warn|off|stay|status"; exit 2 ;;
+esac

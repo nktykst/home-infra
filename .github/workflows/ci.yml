@@ -1,0 +1,20 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 個人情報の混入チェック (共通パターン)
+        run: scripts/check-public.sh
+      - name: shellcheck
+        run: |
+          shellcheck -S warning \
+            host/phase0-root.sh host/power/install.sh host/power/life-infra-power \
+            lifeos/install.sh docker/setup-builder.sh nix/install-root.sh nix/setup-root.sh \
+            ml/gpu-free scripts/check-public.sh .githooks/pre-commit
