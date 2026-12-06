@@ -1,0 +1,17 @@
+# life_infra/lifeos/install.sh が ~/.config/systemd/user/ にリンクする
+[Unit]
+Description=Life OS Discord bot
+After=lifeos-server.service
+Wants=lifeos-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/src/life-os
+EnvironmentFile=-%h/src/life-os/.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/uv run --extra discord lifeos-discord
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

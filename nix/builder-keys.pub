@@ -1,0 +1,3 @@
+# home の nix-ssh (リモートビルダー) に入れる公開鍵。1 行 1 鍵。
+# Mac (air24) の nix-daemon 用鍵: sudo ssh-keygen -t ed25519 -N "" -f /var/root/.ssh/nix-builder-home
+# の .pub をここに追記して、sudo bash nix/setup-root.sh を再実行。

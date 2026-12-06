@@ -1,0 +1,37 @@
+# life-os の設定 (秘密以外) の雛形。
+# lifeos/install.sh が初回に local/lifeos/settings.toml を生成し (@HOME@ / @REPO@ を置換)、
+# ~/src/life-os/config/settings.toml にリンクする。時刻は自分の生活に合わせて書き換える。
+# 秘密 (DISCORD_BOT_TOKEN など) は ~/src/life-os/.env に置く。
+timezone = "Asia/Tokyo"
+orchestrator_url = "http://127.0.0.1:8765"
+
+[ollama]
+base_url = "http://localhost:11434"
+model = "qwen3.8-27b"        # 学習中は ml/gpu-free で降ろす
+
+[claude]
+binary = "@HOME@/.local/bin/claude"
+mcp_config = "@REPO@/local/lifeos/mcp.json"   # install.sh が生成する
+timeout = 600
+allowed_tools = ["mcp__lifeos__*"]
+
+[schedule]
+sleep_hours = ["23:30", "07:00"]
+focus_blocks = false
+morning_briefing = "07:02"
+evening_review = "22:30"
+weekly_review = "SUN 20:00"
+
+[rhythm]
+wake = "07:00"
+breakfast = "07:30"
+lunch = "12:00"
+caffeine_cutoff = "15:00"
+dinner = "19:00"
+wind_down = "22:30"
+power_warn = "23:15"          # local/power.conf の WARN_AT と揃える
+bedtime = "23:30"
+power_off = "23:45"           # local/power.conf の SHUTDOWN_AT と揃える
+reason_threshold_minutes = 60
+channel = "planner"
+meal_channel = "meal"
