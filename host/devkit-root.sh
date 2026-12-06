@@ -76,7 +76,8 @@ else
 fi
 # default-network-opts は新しく作るネットワークにだけ効く。既存のものは作り直すまで 0.0.0.0 に bind する
 echo "-- 0.0.0.0 に bind するままの既存の bridge ネットワーク (compose down → up などで作り直す)"
-for n in $(docker network ls -q --filter driver=bridge); do
+nets=$(docker network ls -q --filter driver=bridge) || { echo "docker network ls に失敗しました"; exit 1; }
+for n in $nets; do
   docker network inspect -f '{{.Name}} {{index .Options "com.docker.network.bridge.host_binding_ipv4"}}' "$n"
 done | awk '$2 != "127.0.0.1" {print "  " $1; found=1} END {if (!found) print "  (なし)"}'
 
