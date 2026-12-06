@@ -24,22 +24,10 @@
 | [`lifeos/`](lifeos/) | 生活支援アプリ life-os を systemd ユーザー unit で常駐させる（sudo 不要） |
 | [`mac/`](mac/) | クライアント（Mac）側の設定手順 |
 
-## 個人情報の扱い
-
-このリポジトリは公開を前提にしており、個人に依存する値は入れていません。
-
-- 個人の値（生活の時刻、ホスト名、メモ）は gitignore した `local/` に置きます。repo にあるのは雛形の [`local.example/`](local.example/) と、それを読み込むコードだけです
-- ユーザー名やホームのパスは、実行時に `SUDO_USER` や `$HOME` から決めます
-- [`scripts/check-public.sh`](scripts/check-public.sh) が、コミットされる内容に個人情報が混ざっていないか検査します。検査するのは共通のパターン（Tailscale の IP、tailnet ID、ホームの絶対パス、秘密鍵、トークン）と、`local/private-patterns.txt` に書いた個人のパターンです。pre-commit フックでも実行されます。CI では共通パターンだけを検査し、個人のパターンはローカルの pre-commit フックで検査します
-
-```bash
-cp -rn local.example/. local/          # 個人の値を書く
-git config core.hooksPath .githooks # コミット前の検査を有効にする
-```
-
 ## 使い方（抜粋）
 
 ```bash
+cp -rn local.example/. local/        # 時刻などの個人の値を書く（local/ は git 管理外）
 sudo bash host/phase0-root.sh        # 常時稼働、Docker ミラー、tailscale
 bash docker/setup-builder.sh         # 共有ビルダー
 sudo bash nix/install-root.sh && sudo bash nix/setup-root.sh   # Nix、harmonia、リモートビルダー
