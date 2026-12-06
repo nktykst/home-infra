@@ -56,6 +56,7 @@ else:
 EOF
 python3 -c 'import json,sys; sys.exit(0 if json.load(open("/etc/docker/daemon.json")).get("ip") == "127.0.0.1" else 1)' \
   || { echo "daemon.json に ip が入っていません"; exit 1; }
+systemctl is-active -q docker || { echo "dockerd が止まっているので起動します"; systemctl start docker; }
 # 書き換えた後に dockerd が再起動していなければ再起動する (前回の実行が途中で止まった場合も拾う)
 started=$(date -d "$(systemctl show docker -p ActiveEnterTimestamp --value)" +%s 2>/dev/null || echo 0)
 modified=$(stat -c %Y /etc/docker/daemon.json)
