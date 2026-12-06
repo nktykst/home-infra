@@ -98,7 +98,7 @@ Mac からは SSH（mosh + tmux）で home に入り、開発をすべて home �
 
 - **mosh**: ufw で `tailscale0` からの UDP 60000–60010 だけを許可する（root 用スクリプト）
 - **アプリの公開**: 開発中のアプリと検証の証拠は `127.0.0.1` で待ち受け、`tailscale serve` で tailnet に HTTPS で出す。ufw にポートの範囲は開けない。一般ユーザーが serve を実行できるよう、`tailscale set --operator=<user>` を root で実行しておく（`host/phase0-root.sh` で済んでいる）。tailnet の管理画面で MagicDNS と HTTPS 証明書を有効にする（手作業）
-- **Docker のポート**: Docker が公開したポートは ufw を通らず、LAN 全体に出てしまう。compose の `ports:` は必ず `127.0.0.1:` に bind する（§2.2 のミラーとレジストリも、この形になっている）。書き換えられない仕事の案件や `docker run -p` に備えて、dockerd の `daemon.json` に `"ip": "127.0.0.1"` を設定し、IP を書かずに公開したポートの既定の bind 先にする
+- **Docker のポート**: Docker が公開したポートは ufw を通らず、LAN 全体に出てしまう。compose の `ports:` は必ず `127.0.0.1:` に bind する（§2.2 のミラーとレジストリも、この形になっている）。書き換えられない仕事の案件や `docker run -p` に備えて、dockerd の `daemon.json` に `"ip": "127.0.0.1"` を設定し、IP を書かずに公開したポートの既定の bind 先にする。`ip` は既定の bridge にしか効かず、compose などが作るユーザー定義のネットワークでは 0.0.0.0 に bind される（確認済み）ので、`default-network-opts` で bridge の `com.docker.network.bridge.host_binding_ipv4` も 127.0.0.1 にする。これは新しく作るネットワークにだけ効くので、既存のネットワークは作り直す（`host/devkit-root.sh` が一覧を出す）
 - **確認**: ufw と tailscaled の iptables のチェーンが期待どおりに働いているかを、実際に外から試して確かめる。tailscaled のチェーンが tailscale0 の通信をすべて受け入れている場合は、ufw では tailnet 内のポートを絞れないので、Tailscale の ACL で絞る。tailnet の別の端末から、許可していないポートに届かないこと。LAN から 22 番と mosh のポートに届かないこと
 
 ## 3. 生活支援: life-os を育てる
