@@ -14,7 +14,7 @@ step() { printf '\n== %s\n' "$*"; }
 
 step "1. ufw"
 command -v ufw >/dev/null || { echo "ufw がありません"; exit 1; }
-ufw status | grep -q '^Status: active' || echo "警告: ufw が無効です。ルールは追加しますが、有効にするまで効きません"
+LC_ALL=C ufw status | grep -q '^Status: active' || echo "警告: ufw が無効です。ルールは追加しますが、有効にするまで効きません"
 # 先に tailscale0 からの許可を入れてから、広いルールを消す。消しても確立済みの接続 (今の SSH) は切れない
 ufw allow in on tailscale0 to any port 22 proto tcp comment 'ssh (tailnet only)'
 ufw allow in on tailscale0 to any port 60000:60010 proto udp comment 'mosh (agent-devkit)'
