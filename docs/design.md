@@ -99,7 +99,7 @@ Mac からは SSH（mosh + tmux）で home に入り、開発をすべて home �
 - **mosh**: ufw で `tailscale0` からの UDP 60000–60010 だけを許可する（root 用スクリプト）
 - **アプリの公開**: 開発中のアプリと検証の証拠は `127.0.0.1` で待ち受け、`tailscale serve` で tailnet に HTTPS で出す。ufw にポートの範囲は開けない。一般ユーザーが serve を実行できるよう、`tailscale set --operator=<user>` を root で実行しておく（`host/phase0-root.sh` で済んでいる）。tailnet の管理画面で MagicDNS と HTTPS 証明書を有効にする（手作業）
 - **Docker のポート**: Docker が公開したポートは ufw を通らず、LAN 全体に出てしまう。compose の `ports:` は必ず `127.0.0.1:` に bind する（§2.2 のミラーとレジストリも、この形になっている）。書き換えられない仕事の案件や `docker run -p` に備えて、dockerd の `daemon.json` に `"ip": "127.0.0.1"` を設定し、IP を書かずに公開したポートの既定の bind 先にする。`ip` は既定の bridge にしか効かず、compose などが作るユーザー定義のネットワークでは 0.0.0.0 に bind される（確認済み）ので、`default-network-opts` で bridge の `com.docker.network.bridge.host_binding_ipv4` も 127.0.0.1 にする。これは新しく作るネットワークにだけ効くので、既存のネットワークは作り直す（`host/devkit-root.sh` が一覧を出す）
-- **確認**: ufw と tailscaled の iptables のチェーンが期待どおりに働いているかを、実際に外から試して確かめる。tailscaled のチェーンが tailscale0 の通信をすべて受け入れている場合は、ufw では tailnet 内のポートを絞れないので、Tailscale の ACL で絞る。tailnet の別の端末から、許可していないポートに届かないこと。LAN から 22 番と mosh のポートに届かないこと
+- **tailnet 内の通信**: tailscaled の iptables のチェーン（`ts-input`）は ufw より先に評価され、`tailscale0` からの通信をすべて受け入れる（確認済み）。このため ufw では tailnet 内のポートを絞れず、tailnet の端末からは home のどのポートにも届く。今の tailnet には自分の端末しかないので、**Tailscale の ACL は入れない**。他の人と共有するときに ACL で絞る。LAN からの通信は ufw で止まる（既定で incoming を拒否し、SSH は tailscale0 からだけ許可する。LAN からの SSH を許すルールも消した）
 
 ## 3. 生活支援: life-os を育てる
 
@@ -193,7 +193,7 @@ life-os/                    # アプリ本体（別リポジトリ。home に cl
 | 2 | life-os を home で稼働（Discord、Claude Code headless、Ollama）+ 起床・食事の時刻管理 | 起床・食事の記録が 1 週間分溜まり、通知が届く |
 | 3 | Gmail（Slack の通知を含む）→ TODO、Google カレンダー | 毎朝 TODO が届き、誤抽出が少ない |
 | 4 | Kitchen（レシート・冷蔵庫）→ 献立・買い物リスト | 店で買い物リストを使える |
-| 1.5 | agent-devkit のためのホスト側の準備（ufw で mosh を許可、外からの到達性の確認） | UDP 60000–60010 が tailscale0 からだけ届く（mosh でのログインは agent-devkit の Phase 1 で確かめる）/ tailnet の別の端末から許可していないポートに届かない / LAN から 22 番・mosh のポート・Docker の公開ポート（5000、5001）に届かない / `docker run -p 8080:80` が 127.0.0.1 にだけ bind される。compose が作るユーザー定義のネットワークでも同じか確かめ、効かなければ手当てを決める |
+| 1.5 | agent-devkit のためのホスト側の準備（ufw で mosh を許可、外からの到達性の確認） | UDP 60000–60010 が tailscale0 からだけ届く（mosh でのログインは agent-devkit の Phase 1 で確かめる）/ LAN から 22 番・mosh のポート・Docker の公開ポート（5000、5001）に届かない / `docker run -p 8080:80` が 127.0.0.1 にだけ bind される。compose が作るユーザー定義のネットワークでも同じか確かめ、効かなければ手当てを決める |
 | 0.5 | 夜間の電源オフと RTC での起動、機械学習の環境 | `SHUTDOWN_AT` に電源が切れ、`WAKE_AT` に起動し、GPU で雛形の学習が動く |
 | 5 | バックアップ、監視（Discord 通知）、lab からのバックアップ受け取り | 復元の演習が 1 回成功する |
 
