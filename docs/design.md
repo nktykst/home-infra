@@ -52,7 +52,7 @@
 - BIOS で停電後の自動起動（AC Power Recovery = ON）を設定する
 - SSH はパスワード認証を無効にして鍵認証のみにする。Tailscale 経由でのみ接続する
 - air24 の `~/.ssh/config` に `Host home` を設定する。VS Code / Cursor の Remote-SSH、tmux を使う
-- 開発中のサーバーは `http://home:<port>`（MagicDNS）で確認する
+- 開発中のサーバーは `tailscale serve` で HTTPS に出して確認する（§2.6）
 
 ### 2.2 Docker（仕事・趣味）
 - air24 から `docker buildx create --name home --driver docker-container ssh://home` でリモートビルダーを登録し、`docker buildx use home` で切り替える
@@ -93,49 +93,13 @@ tailnet は lab と home で別。home を lab 側の tailnet に Share して�
 - life-os の DB と home の設定を、restic で毎日バックアップする（送り先は未決定）
 - （将来）lab から home へのバックアップを受け取る append-only の rest-server。DECISIONS.md の「後で足すもの」
 
-### 2.6 リモート開発環境（Mac からは SSH で入るだけ）
-Mac は画面とキーボードだけにして、コード・ツール・認証情報・実行はすべて home に置く。対象は Web アプリ、ML、CLI・スクリプト、仕事の Docker 案件、自動化（AWS、各種 API）。
+### 2.6 開発環境と検証基盤（agent-devkit）
+Mac からは SSH（mosh + tmux）で home に入り、開発をすべて home で行う。ツール・dotfiles・Claude Code の hook・検証基盤・雛形は、機械に依存しないので別のリポジトリ [agent-devkit](https://github.com/nktykst/agent-devkit) で管理する。ここでは、ホスト側に要ることだけを扱う。
 
-| 項目 | 方針 |
-|---|---|
-| 接続 | **mosh + tmux**。回線の切り替えや Mac のスリープでもセッションが切れない。Tailscale SSH は mosh と両立しないので使わず、OpenSSH（鍵認証のみ）のままにする。ufw は `tailscale0` からの mosh（UDP 60000–60010）だけを許可する |
-| ツールと dotfiles | **Nix の home-manager**（`nix/home/`）で宣言的に管理する。tmux、mosh、Neovim、direnv + nix-direnv、just、lazygit、ripgrep、fd、jq、awscli2、レビュー用 TUI など。Mac 側は ssh の設定とターミナルだけにする |
-| プロジェクトの環境 | 各プロジェクトに `flake.nix`（devShell）と `.envrc`（`use flake`）を置き、`cd` しただけでツールがそろうようにする。Python は uv、Node は devShell の Node を使う |
-| セッション | プロジェクトごとに tmux のセッションを分ける。夜の電源オフに備えて tmux-resurrect / continuum で配置を復元し、Claude Code は `claude --resume` で再開する |
-| 並列作業 | 1 タスク = 1 git worktree = 1 tmux ウィンドウ。エージェントを複数並べても作業ツリーがぶつからない |
-| 通知 | Claude Code の hook（入力待ち・完了）から Discord に通知する（life-os のボット、無いときは webhook）。席を離れても、待たせていることに気づける |
-| 開発サーバー | `tailscale0` からだけ届くようにする（ufw で許可するポート範囲を決める）。Mac と iPhone のブラウザから `http://<home>:<port>` で開く |
-
-### 2.7 認証情報
-- **git には入れない**。プロジェクトの `.envrc`（gitignore）が `~/.secrets/<project>.env`（パーミッション 600）を読み込む。リポジトリに置くのは `.env.example` だけにする
-- **AWS** は IAM Identity Center（SSO）を使い、`aws configure sso` で作ったプロファイルを `.envrc` の `AWS_PROFILE` で選ぶ。認証情報は短命のものだけを使い、長期のアクセスキーは作らない。SSO が使えないアカウントだけ、aws-vault で暗号化して保管する
-- **API トークン**（LMS などの自動化）も、同じ仕組みで `~/.secrets/` から読み込む
-- **仕事用は分ける**。コードは `~/work/`、秘密は `~/.secrets/work/` に置く。life-os や趣味のプロジェクトからは参照しない
-- **Claude Code からは読ませない**。ユーザー設定の `permissions.deny` で `~/.secrets/**` と `~/.aws/**` の読み取りを禁止する。Claude は `.envrc` によって環境変数として受け取るだけにし、値そのものを会話に出さない
-
-### 2.8 検証基盤（AI の出力を確かめる手間を減らす）
-**原則: AI の「できました」は信じない。証拠を出させ、人はコードより先に証拠を見る。** テストは必須とする。
-
-**約束（すべてのプロジェクト共通）**: リポジトリのルートに `justfile` を置き、次のレシピをそろえる。どの言語でも、入口はこの名前にする。
-| レシピ | 中身 |
-|---|---|
-| `just verify` | lint、型チェック、テスト（Web は E2E も）。**必須**。CI でも同じものを実行する |
-| `just evidence` | 人が見るための証拠を `.evidence/<branch>/` に作る（下記） |
-| `just preview` | アプリを起動し、tailnet の URL を出す（Web のみ） |
-
-**層**
-1. **自動のゲート**: Claude Code の Stop hook が、変更があるときに `just verify` を実行する。失敗したら完了させず、出力を返して直させる（`stop_hook_active` で無限ループを防ぐ）。これで保証できるのは「検証を実行して通った」ことまでで、正しさは 2〜4 で確かめる
-2. **証拠の収集**（`just evidence`）
-   - 共通: diff の要約、実行したコマンドとその出力、テストの結果
-   - Web: Playwright で主な画面を回り、デスクトップ（Chromium）とモバイル（WebKit の iPhone 相当）のスクリーンショット・動画・trace、コンソールのエラーを集めた HTML レポート。変更前のブランチとの見た目の差分も付ける
-   - ML: 小さいデータでの短い学習（スモークテスト）と、指標の JSON・グラフ
-   - CLI・自動化: 代表的な入力に対する出力のスナップショット（golden file）。外部 API はモックと、本物に対する dry-run を分ける
-   - 証拠は home の小さな静的サーバー（tailnet 内だけ）で配信し、Mac や iPhone から `http://<home>:<port>/<project>/<branch>/` で見る。PR にはスクリーンショットと要約をコメントで付ける
-3. **独立したレビュー**: 実装の文脈を持たないサブエージェントに、diff・設計書・証拠だけを渡してレビューさせる（このリポジトリでやっている流れを、どのプロジェクトでも使える形にする）
-4. **人のレビュー**: 証拠のページを見てから、tmux の中のレビュー用 TUI（tuicr など）で diff に行ごとのコメントを付け、そのまま Claude に返す
-5. **実機での確認**（Web）: `just preview` で worktree ごとにアプリを起動し、ブランチごとに決まるポートで tailnet に出す。URL を Discord に通知し、iPhone で実際に触って確かめる
-
-**雛形**: Web・ML・CLI の 3 種類について、`justfile`、`flake.nix`、`.envrc`、CI、Playwright の設定、CLAUDE.md（テスト必須・証拠を出す、という約束）を入れた雛形を `templates/` に用意する。新しいプロジェクトはここから始める。
+- **mosh**: ufw で `tailscale0` からの UDP 60000–60010 だけを許可する（root 用スクリプト）
+- **アプリの公開**: 開発中のアプリと検証の証拠は `127.0.0.1` で待ち受け、`tailscale serve` で tailnet に HTTPS で出す。ufw にポートの範囲は開けない
+- **Docker のポート**: Docker が公開したポートは ufw を通らず、LAN 全体に出てしまう。compose の `ports:` は必ず `127.0.0.1:` に bind する（§2.2 のミラーとレジストリも、この形になっている）
+- **確認**: ufw と tailscaled の iptables のチェーンが期待どおりに働いているかを、実際に外から試して確かめる。tailnet の別の端末から、許可していないポートに届かないこと。LAN から 22 番と mosh のポートに届かないこと
 
 ## 3. 生活支援: life-os を育てる
 
@@ -214,7 +178,6 @@ life_infra/                 # home のホスト設定
 ├─ lifeos/                  # life-os の常駐設定（systemd、install.sh）
 ├─ local.example/           # 個人の値の雛形。実物は local/（gitignore）
 ├─ scripts/                 # check-public.sh（公開前の個人情報チェック）
-├─ templates/               # 新規プロジェクトの雛形（web / ml / cli）
 └─ mac/                     # air24 側の設定手順（docker buildx、ssh config）
 life-os/                    # アプリ本体（別リポジトリ。home に clone）
 ```
@@ -228,9 +191,7 @@ life-os/                    # アプリ本体（別リポジトリ。home に cl
 | 2 | life-os を home で稼働（Discord、Claude Code headless、Ollama）+ 起床・食事の時刻管理 | 起床・食事の記録が 1 週間分溜まり、通知が届く |
 | 3 | Gmail（Slack の通知を含む）→ TODO、Google カレンダー | 毎朝 TODO が届き、誤抽出が少ない |
 | 4 | Kitchen（レシート・冷蔵庫）→ 献立・買い物リスト | 店で買い物リストを使える |
-| 1.5a | リモート開発環境（home-manager、mosh、tmux、ufw、通知） | Mac から `mosh` で入り、home-manager で入れたツールがそろい、Claude の入力待ちが Discord に届く |
-| 1.5b | 認証情報（`~/.secrets/`、AWS SSO、Claude の読み取り禁止） | プロジェクトに `cd` すると AWS と API の認証が通り、Claude から `~/.secrets` が読めない |
-| 1.5c | 検証基盤（`just verify` の Stop hook、証拠、プレビュー、雛形） | 雛形から作った Web アプリで、Stop hook のゲート・証拠のページ・iPhone でのプレビューが動く |
+| 1.5 | agent-devkit のためのホスト側の準備（ufw で mosh を許可、外からの到達性の確認） | Mac から mosh で入れる / tailnet の別の端末から許可していないポートに届かない / LAN から 22 番と mosh のポートに届かない |
 | 0.5 | 夜間の電源オフと RTC での起動、機械学習の環境 | `SHUTDOWN_AT` に電源が切れ、`WAKE_AT` に起動し、GPU で雛形の学習が動く |
 | 5 | バックアップ、監視（Discord 通知）、lab からのバックアップ受け取り | 復元の演習が 1 回成功する |
 
