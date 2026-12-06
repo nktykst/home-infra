@@ -48,7 +48,3 @@ bash lifeos/install.sh               # life-os の常駐
 ```
 
 root 用のスクリプトはすべて冪等で、何度実行しても同じ状態になります。
-
-## 開発の進め方
-
-変更はすべて Issue → ブランチ → PR → レビュー → squash merge の順で進めます。実装とレビューには Claude Code を使い、レビューは実装の文脈を持たないサブエージェントに、diff と設計書だけを読ませて独立に行わせています（[`CLAUDE.md`](CLAUDE.md)）。
