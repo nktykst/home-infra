@@ -1,4 +1,4 @@
-# life_infra 設計書 v1
+# home-infra 設計書 v1
 
 最終更新: 2026-11-25
 
