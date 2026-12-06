@@ -31,6 +31,7 @@ cp -rn local.example/. local/        # 時刻などの個人の値を書く（lo
 sudo bash host/phase0-root.sh        # 常時稼働、Docker ミラー、tailscale
 bash docker/setup-builder.sh         # 共有ビルダー
 sudo bash nix/install-root.sh && sudo bash nix/setup-root.sh   # Nix、harmonia、リモートビルダー
+sudo bash host/devkit-root.sh        # ufw (SSH と mosh は tailnet だけ)、dockerd の既定の bind 先
 sudo bash host/power/install.sh      # 夜間の電源オフ（local/power.conf を読む）
 bash lifeos/install.sh               # life-os の常駐
 ```

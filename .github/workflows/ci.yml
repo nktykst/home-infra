@@ -15,6 +15,6 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck -S warning \
-            host/phase0-root.sh host/power/install.sh host/power/life-infra-power \
+            host/phase0-root.sh host/devkit-root.sh host/power/install.sh host/power/life-infra-power \
             lifeos/install.sh docker/setup-builder.sh nix/install-root.sh nix/setup-root.sh \
             ml/gpu-free scripts/check-public.sh .githooks/pre-commit
