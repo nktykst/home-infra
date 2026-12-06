@@ -5,6 +5,7 @@
 # 1. ufw: SSH (22/tcp) と mosh (UDP 60000-60010) を tailscale0 からだけ許可する
 #         (どこからでも 22 番を許す既存のルールがあれば消す。tailscale0 が無いときは消さない)
 # 2. dockerd: IP を書かずに公開したポートの既定の bind 先を 127.0.0.1 にする
+#    ("ip" は既定の bridge だけに効くので、新しく作るネットワークにも default-network-opts で同じ設定を入れる)
 # 3. 確認用に、ufw と tailscaled のチェーン、待ち受けているポートを表示する
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "sudo で実行してください"; exit 1; }
@@ -44,9 +45,12 @@ import json, os, pathlib, time
 p = pathlib.Path("/etc/docker/daemon.json")
 text = p.read_text() if p.exists() else ""
 cfg = json.loads(text) if text.strip() else {}
-if cfg.get("ip") != "127.0.0.1":
+KEY = "com.docker.network.bridge.host_binding_ipv4"
+opts = cfg.get("default-network-opts", {}).get("bridge", {})
+if cfg.get("ip") != "127.0.0.1" or opts.get(KEY) != "127.0.0.1":
     p.with_name(f"daemon.json.bak-{time.strftime('%Y%m%d%H%M%S')}").write_text(text or "{}")
     cfg["ip"] = "127.0.0.1"
+    cfg.setdefault("default-network-opts", {}).setdefault("bridge", {})[KEY] = "127.0.0.1"
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(cfg, indent=4) + "\n")
     os.replace(tmp, p)
@@ -54,8 +58,12 @@ if cfg.get("ip") != "127.0.0.1":
 else:
     print("daemon.json は設定済み")
 EOF
-python3 -c 'import json,sys; sys.exit(0 if json.load(open("/etc/docker/daemon.json")).get("ip") == "127.0.0.1" else 1)' \
-  || { echo "daemon.json に ip が入っていません"; exit 1; }
+python3 - <<'EOF' || { echo "daemon.json に ip か default-network-opts が入っていません"; exit 1; }
+import json, sys
+c = json.load(open("/etc/docker/daemon.json"))
+b = c.get("default-network-opts", {}).get("bridge", {})
+sys.exit(0 if c.get("ip") == "127.0.0.1" and b.get("com.docker.network.bridge.host_binding_ipv4") == "127.0.0.1" else 1)
+EOF
 systemctl is-active -q docker || { echo "dockerd が止まっているので起動します"; systemctl start docker; }
 # 書き換えた後に dockerd が再起動していなければ再起動する (前回の実行が途中で止まった場合も拾う)
 started=$(date -d "$(systemctl show docker -p ActiveEnterTimestamp --value)" +%s 2>/dev/null || echo 0)
@@ -66,6 +74,11 @@ if (( modified > started )); then
 else
   echo "dockerd は設定を読み込み済み"
 fi
+# default-network-opts は新しく作るネットワークにだけ効く。既存のものは作り直すまで 0.0.0.0 に bind する
+echo "-- 0.0.0.0 に bind するままの既存の bridge ネットワーク (compose down → up などで作り直す)"
+for n in $(docker network ls -q --filter driver=bridge); do
+  docker network inspect -f '{{.Name}} {{index .Options "com.docker.network.bridge.host_binding_ipv4"}}' "$n"
+done | awk '$2 != "127.0.0.1" {print "  " $1; found=1} END {if (!found) print "  (なし)"}'
 
 step "3. 確認用"
 echo "-- iptables (IPv4)"
