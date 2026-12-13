@@ -17,7 +17,7 @@ PLAYER_PATH = "/org/mpris/MediaPlayer2"
 IDLE = 8  # org.gnome.SessionManager.Inhibit の flags: セッションを idle とみなさない
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-RECHECK = 30  # 秒。再生中は、イベントが来なくても確かめ直す (固まったプレーヤーで抑止を残さない)
+RECHECK = 30  # 秒。再生中と、応答の無いプレーヤーがいる間は、イベントが来なくても確かめ直す (固まったプレーヤーで抑止を残さない)
 MISSES = 3  # 続けてこの回数だけ応答が無ければ、止まったとみなす
 
 cookie = None
@@ -70,7 +70,8 @@ def update():
         session("Uninhibit", GLib.Variant("(u)", (cookie,)), "()")
         cookie = None
         print("ふだんの設定に戻す", flush=True)
-    if playing and timer is None:
+    # 応答の無いプレーヤーは、戻ったときにイベントが来るとは限らないので、確かめ直しを続ける
+    if (playing or any(misses for _, misses in last.values())) and timer is None:
         timer = GLib.timeout_add_seconds(RECHECK, recheck)
     return GLib.SOURCE_REMOVE
 
