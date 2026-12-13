@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the screen on while media is playing (home-infra)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/keep-screen-on
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

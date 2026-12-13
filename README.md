@@ -22,6 +22,7 @@
 | [`host/`](host/) | 常時稼働、SSH の強化、tailscale serve。[`host/power/`](host/power/) は夜間の電源オフと RTC 起動（`stay` で今夜だけ延期でき、延期は生活ログに記録される） |
 | [`ml/`](ml/) | GPU での学習環境。夜間の電源オフでもチェックポイントから再開できる雛形と、VRAM を空ける `gpu-free` |
 | [`lifeos/`](lifeos/) | 生活支援アプリ life-os を systemd ユーザー unit で常駐させる（sudo 不要） |
+| [`desktop/`](desktop/) | 音楽や動画の再生中だけ、画面の自動オフを止める（再生中は自動ロックもかからない） |
 | [`mac/`](mac/) | クライアント（Mac）側の設定手順 |
 
 ## 使い方（抜粋）
@@ -35,6 +36,7 @@ sudo bash host/devkit-root.sh        # ufw (SSH と mosh は tailnet だけ)、d
 sudo bash host/diag-sudo-root.sh     # 確認用の読み取り専用コマンド (ufw status など) をパスワードなしの sudo で許す
 sudo bash host/power/install.sh      # 夜間の電源オフ（local/power.conf を読む）
 bash lifeos/install.sh               # life-os の常駐
+bash desktop/install.sh              # 再生中は画面を消さない
 ```
 
 root 用のスクリプトはすべて冪等で、何度実行しても同じ状態になります。
