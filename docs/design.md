@@ -176,6 +176,7 @@ life_infra/                 # home のホスト設定
 ├─ docker/                  # mirror / registry の compose
 ├─ nix/                     # flake: system-manager（harmonia、nix-ssh、nix.conf）+ home-manager
 ├─ lifeos/                  # life-os の常駐設定（systemd、install.sh）
+├─ desktop/                 # 再生中は画面を消さない（ユーザーのサービス）
 ├─ local.example/           # 個人の値の雛形。実物は local/（gitignore）
 ├─ scripts/                 # check-public.sh（公開前の個人情報チェック）
 └─ mac/                     # air24 側の設定手順（docker buildx、ssh config）

@@ -17,8 +17,13 @@ PLAYER_PATH = "/org/mpris/MediaPlayer2"
 IDLE = 8  # org.gnome.SessionManager.Inhibit の flags: セッションを idle とみなさない
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+RECHECK = 30  # 秒。再生中は、イベントが来なくても確かめ直す (固まったプレーヤーで抑止を残さない)
+MISSES = 3  # 続けてこの回数だけ応答が無ければ、止まったとみなす
+
 cookie = None
 pending = False
+last = {}  # 名前 → (再生中か, 続けて応答が無かった回数)
+timer = None
 
 
 def call(name, path, iface, method, args, reply):
@@ -30,12 +35,18 @@ def call(name, path, iface, method, args, reply):
 
 
 def is_playing(name):
+    was, misses = last.get(name, (False, 0))
     try:
         (status,) = call(name, PLAYER_PATH, "org.freedesktop.DBus.Properties", "Get",
                          GLib.Variant("(ss)", ("org.mpris.MediaPlayer2.Player", "PlaybackStatus")), "(v)")
-    except GLib.Error:  # 終わりかけている、応答しないなど
-        return False
-    return status == "Playing"
+    except GLib.Error as e:
+        gone = any(e.matches(Gio.dbus_error_quark(), c)
+                   for c in (Gio.DBusError.NAME_HAS_NO_OWNER, Gio.DBusError.SERVICE_UNKNOWN))
+        # 応答が無いだけなら、しばらくは前の状態のままとみなす
+        last[name] = (was and not gone and misses + 1 < MISSES, misses + 1)
+    else:
+        last[name] = (status == "Playing", 0)
+    return last[name][0]
 
 
 def session(method, args, reply):
@@ -44,11 +55,14 @@ def session(method, args, reply):
 
 
 def update():
-    global cookie, pending
+    global cookie, pending, timer
     pending = False
     (names,) = call("org.freedesktop.DBus", "/org/freedesktop/DBus",
                     "org.freedesktop.DBus", "ListNames", None, "(as)")
-    playing = [n.removeprefix(PREFIX) for n in names if n.startswith(PREFIX) and is_playing(n)]
+    players = [n for n in names if n.startswith(PREFIX)]
+    for ended in last.keys() - set(players):
+        del last[ended]
+    playing = [n.removeprefix(PREFIX) for n in players if is_playing(n)]
     if playing and cookie is None:
         (cookie,) = session("Inhibit", GLib.Variant("(susu)", ("keep-screen-on", 0, "音楽や動画の再生中", IDLE)), "(u)")
         print(f"画面を消さない: {', '.join(playing)}", flush=True)
@@ -56,6 +70,15 @@ def update():
         session("Uninhibit", GLib.Variant("(u)", (cookie,)), "()")
         cookie = None
         print("ふだんの設定に戻す", flush=True)
+    if playing and timer is None:
+        timer = GLib.timeout_add_seconds(RECHECK, recheck)
+    return GLib.SOURCE_REMOVE
+
+
+def recheck():
+    global timer
+    timer = None
+    schedule()
     return GLib.SOURCE_REMOVE
 
 
