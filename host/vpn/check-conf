@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# vpn.conf の値の検査 (install.sh から): check-conf <ファイル>
+set -euo pipefail
+die() { echo "vpn.conf: $*" >&2; exit 1; }
+ENDPOINT="" PORT="" SUBNET="" MTU="" OPEN_PORTS="" FORWARD_PORTS=""
+# shellcheck source=/dev/null
+. "$1"
+
+port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
+
+[[ $ENDPOINT =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "ENDPOINT は名前か IPv4 アドレスにしてください"
+[[ $ENDPOINT != *.example.com ]] || die "ENDPOINT が雛形のままです"
+port "$PORT" || die "PORT が正しくありません ($PORT)"
+if [[ ! $MTU =~ ^1[0-9]{3}$ ]] || ((MTU < 1280 || MTU > 1420)); then die "MTU は 1280〜1420 にしてください ($MTU)"; fi
+
+# キャリア NAT 用の範囲は Tailscale が使い、ほかのインターフェースからの通信を捨てるので、プライベートアドレスに限る
+o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+[[ $SUBNET =~ ^(10\.$o\.$o|172\.(1[6-9]|2[0-9]|3[01])\.$o|192\.168\.$o)$ ]] ||
+  die "SUBNET はプライベートアドレスの先頭 3 つの数にしてください ($SUBNET)"
+
+tcp=" "
+for p in $OPEN_PORTS; do
+  [[ $p =~ ^([0-9]+)(:([0-9]+))?/(tcp|udp)$ ]] || die "OPEN_PORTS の書き方が正しくありません ($p)"
+  from=${BASH_REMATCH[1]} to=${BASH_REMATCH[3]:-${BASH_REMATCH[1]}} proto=${BASH_REMATCH[4]}
+  if ! port "$from" || ! port "$to" || ((from > to)); then die "OPEN_PORTS の範囲が正しくありません ($p)"; fi
+  if [[ $proto == tcp ]]; then tcp+="$from:$to "; fi
+done
+seen=" "
+for p in $FORWARD_PORTS; do
+  port "$p" || die "FORWARD_PORTS が正しくありません ($p)"
+  [[ $seen != *" $p "* ]] || die "FORWARD_PORTS に同じポートがあります ($p)"
+  seen+="$p "
+  for r in $tcp; do
+    if ((p >= ${r%:*} && p <= ${r#*:})); then die "$p が OPEN_PORTS と FORWARD_PORTS の両方にあります"; fi
+  done
+done

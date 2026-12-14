@@ -19,7 +19,7 @@
 |---|---|
 | [`docker/`](docker/) | Docker Hub のプルスルーミラーと自宅用レジストリ（compose）、BuildKit の共有ビルダー。Mac の `docker buildx build` を home で実行し、キャッシュを共有する |
 | [`nix/`](nix/) | flake で systemd unit（harmonia、GC）をビルドして profile に入れる。世代管理でロールバックできる。制限付きユーザー `nix-ssh` をリモートビルダーにする |
-| [`host/`](host/) | 常時稼働、SSH の強化、tailscale serve。[`host/power/`](host/power/) は夜間の電源オフと RTC 起動（`stay` で今夜だけ延期でき、延期は生活ログに記録される） |
+| [`host/`](host/) | 常時稼働、SSH の強化、tailscale serve。[`host/power/`](host/power/) は夜間の電源オフと RTC 起動（`stay` で今夜だけ延期でき、延期は生活ログに記録される）。[`host/vpn/`](host/vpn/) は、外部の管理サーバーに頼らずに外から入るための WireGuard（試験中。[手順](docs/vpn.md)） |
 | [`ml/`](ml/) | GPU での学習環境。夜間の電源オフでもチェックポイントから再開できる雛形と、VRAM を空ける `gpu-free` |
 | [`lifeos/`](lifeos/) | 生活支援アプリ life-os を systemd ユーザー unit で常駐させる（sudo 不要） |
 | [`desktop/`](desktop/) | 音楽や動画の再生中だけ、画面の自動オフを止める（再生中は自動ロックもかからない） |
@@ -35,6 +35,7 @@ sudo bash nix/install-root.sh && sudo bash nix/setup-root.sh   # Nix、harmonia�
 sudo bash host/devkit-root.sh        # ufw (SSH と mosh は tailnet だけ)、dockerd の既定の bind 先
 sudo bash host/diag-sudo-root.sh     # 確認用の読み取り専用コマンド (ufw status など) をパスワードなしの sudo で許す
 sudo bash host/power/install.sh      # 夜間の電源オフ（local/power.conf を読む）
+sudo bash host/vpn/install.sh        # WireGuard（local/vpn.conf を読む。手順は docs/vpn.md）
 bash lifeos/install.sh               # life-os の常駐
 bash desktop/install.sh              # 再生中は画面を消さない
 ```

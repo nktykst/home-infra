@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# WireGuard の端末の管理 (root)。導入は host/vpn/install.sh、手順は docs/vpn.md
+#   life-infra-vpn add <名前>                  鍵をここで作り、端末の設定を QR と文字で 1 回だけ表示する
+#   life-infra-vpn add <名前> --pubkey <公開鍵>  端末で作った鍵を使う (秘密鍵が端末から出ない)
+#   life-infra-vpn remove <名前>               端末を失効させる
+#   life-infra-vpn list                        端末と、最後につながった時刻
+#   life-infra-vpn apply                       設定を作り直して反映する
+#   life-infra-vpn up                          反映し、動いていなければ起動する (install.sh から)
+set -euo pipefail
+umask 077
+CONF=${LIFE_INFRA_VPN_CONF:-/etc/life-infra/vpn.conf}
+DIR=${LIFE_INFRA_VPN_DIR:-/etc/wireguard}
+IF=wg0
+PEERS=$DIR/peers
+
+die() { echo "$*" >&2; exit 1; }
+usage() { sed -n '3,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+
+[[ $EUID -eq 0 || -n ${LIFE_INFRA_VPN_DIR:-} ]] || die "sudo で実行してください"
+[[ -f $CONF ]] || die "$CONF がありません (host/vpn/install.sh)"
+# shellcheck source=/dev/null
+. "$CONF"
+
+valid_name() { [[ $1 =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]; }
+valid_key() { [[ $1 =~ ^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$ ]]; }
+running() { wg show "$IF" >/dev/null 2>&1; }
+field() { sed -n "s/^$2 = //p" "$PEERS/$1"; } # field <名前> <項目>
+peer_names() { local f; for f in "$PEERS"/*; do [[ ! -f $f ]] || echo "${f##*/}"; done; }
+interface_of() { sed '/^\[Peer\]/,$d' "$1" 2>/dev/null || true; }
+drop_peer() { rm -f "${PEERS:?}/${1:?}"; }
+
+lock() {
+  mkdir -p "$PEERS"
+  exec 9>"$DIR/.lock"
+  flock -w 30 9 || die "ほかの life-infra-vpn が終わりません"
+}
+
+free_ip() {
+  local used i
+  used=$(cat "$PEERS"/* 2>/dev/null | sed -n 's/^AllowedIPs = //p') || true
+  for ((i = 2; i < 255; i++)); do
+    if ! grep -qxF "$SUBNET.$i/32" <<<"$used"; then echo "$SUBNET.$i"; return; fi
+  done
+  die "空いているアドレスがありません"
+}
+
+render() {
+  local name key
+  key=$(<"$DIR/server.key") || return 1
+  echo "# life-infra-vpn が生成。手で書き換えない"
+  printf '[Interface]\nAddress = %s.1/24\nListenPort = %s\nMTU = %s\nPrivateKey = %s\n' "$SUBNET" "$PORT" "$MTU" "$key"
+  for name in $(peer_names); do echo; cat "$PEERS/$name" || return 1; done
+}
+
+# 手で wg-quick を使ったあとなど、unit の状態と wg0 の有無が食い違っていても、unit から起動し直す
+restart() {
+  systemctl stop "wg-quick@$IF" || return 1
+  if ip link show "$IF" >/dev/null 2>&1; then ip link delete "$IF" || return 1; fi
+  systemctl start "wg-quick@$IF" || return 1
+  running || { echo "$IF を起動できませんでした" >&2; return 1; }
+}
+
+# if の中から呼ぶと set -e が効かないので、失敗は 1 つずつ返す
+apply() {
+  local tmp=$DIR/.$IF.conf.tmp before
+  [[ -s $DIR/server.key ]] || { echo "$DIR/server.key がありません (host/vpn/install.sh)" >&2; return 1; }
+  before=$(interface_of "$DIR/$IF.conf")
+  render >"$tmp" || return 1
+  mv -f "$tmp" "$DIR/$IF.conf" || return 1
+  running || return 0
+  if [[ "$(interface_of "$DIR/$IF.conf")" != "$before" ]]; then
+    restart || return 1
+  else
+    # つながっている端末を切らずに、端末の増減だけを反映する
+    wg-quick strip "$DIR/$IF.conf" >"$tmp" || return 1
+    wg syncconf "$IF" "$tmp" || return 1
+    : >"$tmp"
+  fi
+}
+
+add() {
+  local name=${1:-} pub="" priv="" psk ip conf
+  valid_name "$name" || die "名前に使えるのは英小文字、数字、-、_ (32 文字まで) です: $name"
+  case "$#:${2:-}" in
+    1:) ;;
+    3:--pubkey) pub=$3; valid_key "$pub" || die "公開鍵の形が正しくありません" ;;
+    *) usage ;;
+  esac
+  lock
+  [[ ! -e $PEERS/$name ]] || die "$name は登録済みです (作り直すなら先に remove)"
+  if [[ -z $pub ]]; then
+    priv=$(wg genkey)
+    pub=$(wg pubkey <<<"$priv")
+  elif grep -qxF "PublicKey = $pub" "$PEERS"/* 2>/dev/null; then
+    die "この公開鍵は登録済みです"
+  fi
+  psk=$(wg genpsk)
+  ip=$(free_ip)
+  printf '[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s/32\n' "$pub" "$psk" "$ip" >"$PEERS/$name"
+  if ! apply; then
+    drop_peer "$name"
+    apply || true
+    die "反映に失敗したので、$name の登録を取り消しました"
+  fi
+  # AllowedIPs は home だけにする (端末のほかの通信は VPN を通さない)
+  conf="[Interface]
+PrivateKey = ${priv:-<端末の秘密鍵>}
+Address = $ip/32
+MTU = $MTU
+
+[Peer]
+PublicKey = $(wg pubkey <"$DIR/server.key")
+PresharedKey = $psk
+Endpoint = $ENDPOINT:$PORT
+AllowedIPs = $SUBNET.1/32
+PersistentKeepalive = 25"
+  if [[ -n $priv ]]; then
+    qrencode -t ansiutf8 <<<"$conf" || echo "QR を表示できないので、下の設定を使ってください" >&2
+  fi
+  printf '\n%s\n\n' "$conf"
+  echo "$name を追加しました ($ip)。この設定は保存していません。画面を閉じる前に端末へ入れてください"
+}
+
+remove() {
+  valid_name "${1:-}" || usage
+  lock
+  [[ -f $PEERS/$1 ]] || die "$1 は登録されていません"
+  drop_peer "$1"
+  apply || die "$1 を登録から消しましたが、動いている WireGuard に反映できませんでした。まだつながります。原因を直してから sudo life-infra-vpn apply を実行してください"
+  echo "$1 を失効させました"
+}
+
+list() {
+  local name pub at shakes=""
+  if running; then shakes=$(wg show "$IF" latest-handshakes); else echo "($IF は動いていません)"; fi
+  for name in $(peer_names); do
+    pub=$(field "$name" PublicKey)
+    at=$(awk -v k="$pub" '$1 == k {print $2}' <<<"$shakes")
+    if [[ ${at:-0} == 0 ]]; then at="起動してからの接続なし"; else at=$(date -d "@$at" '+%F %T'); fi
+    printf '%-16s %-16s %s\n' "$name" "$(field "$name" AllowedIPs)" "$at"
+  done
+}
+
+case "${1:-}" in
+  add | remove) "$@" ;;
+  list) list ;;
+  apply) lock; apply ;;
+  up)
+    lock
+    apply
+    if ! running || ! systemctl is-active -q "wg-quick@$IF"; then restart; fi
+    ;;
+  *) usage ;;
+esac

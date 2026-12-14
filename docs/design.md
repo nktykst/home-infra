@@ -1,6 +1,6 @@
 # home-infra 設計書 v1
 
-最終更新: 2026-12-06
+最終更新: 2026-12-14
 
 このマシン（家の Ryzen / RTX 5060 Ti、以下 **home**）を、**趣味・仕事の開発基盤**と**生活支援システム（life-os）の常駐先**として運用するための設計。
 
@@ -13,7 +13,7 @@
 | 項目 | 内容 |
 |---|---|
 | home | Ubuntu 26.04 / x86_64 / 16 スレッド / 32GB / RTX 5060 Ti 16GB / NVMe 1.8TB / Wi-Fi（有線ポートあり） |
-| ネットワーク | Tailscale。外部公開ポートは作らない |
+| ネットワーク | Tailscale。WireGuard への置き換えを試している（§2.7）。外に開けるのは WireGuard の UDP 1 つだけ |
 | クライアント | MacBook Air（`air24`、nix-darwin、ストレージ 256GB）、iPhone |
 | lab | NixOS、harmonia キャッシュ、研究用の開発環境。**home からは使わない** |
 | 仕事 | Docker 必須 |
@@ -101,6 +101,22 @@ Mac からは SSH（mosh + tmux）で home に入り、開発をすべて home �
 - **Docker のポート**: Docker が公開したポートは ufw を通らず、LAN 全体に出てしまう。compose の `ports:` は必ず `127.0.0.1:` に bind する（§2.2 のミラーとレジストリも、この形になっている）。書き換えられない仕事の案件や `docker run -p` に備えて、dockerd の `daemon.json` に `"ip": "127.0.0.1"` を設定し、IP を書かずに公開したポートの既定の bind 先にする。`ip` は既定の bridge にしか効かず、compose などが作るユーザー定義のネットワークでは 0.0.0.0 に bind される（確認済み）ので、`default-network-opts` で bridge の `com.docker.network.bridge.host_binding_ipv4` も 127.0.0.1 にする。これは新しく作るネットワークにだけ効くので、既存のネットワークは作り直す（`host/devkit-root.sh` が一覧を出す）
 - **tailnet 内の通信**: tailscaled の iptables のチェーン（`ts-input`）は ufw より先に評価され、`tailscale0` からの通信をすべて受け入れる（確認済み）。このため ufw では tailnet 内のポートを絞れず、tailnet の端末からは、0.0.0.0 か tailscale の IP で待ち受けているポートにすべて届く（127.0.0.1 で待ち受けるものは `tailscale serve` を通したものだけが届く）。mosh の項の ufw ルールも、`ts-input` がある間は冗長になる。今の tailnet には自分の端末しかないので、**Tailscale の ACL は入れない**。他の人と共有するときに ACL で絞る。LAN からホストへの通信は ufw で止まる（既定で incoming を拒否し、SSH は tailscale0 からだけ許可する。LAN からの SSH を許すルールも消した）。Docker の公開ポートは ufw を通らないので、上の 127.0.0.1 への bind で防ぐ
 
+### 2.7 外からの接続を自前にする（WireGuard）
+Tailscale は、端末どうしを引き合わせる管理サーバーと、直接つながらないときの中継を、外部の事業者に頼っている。これに依存しないよう、WireGuard で home に直接つなぐ構成を用意する。手順は [`vpn.md`](vpn.md)。
+
+- **構成**: home がサーバーになり、端末は home にだけつなぐ。端末どうしや、自宅の LAN への中継には使わない。端末の設定の `AllowedIPs` は home だけにし、設定を書き換えられても ufw の既定の routed deny が TCP と UDP を止める（ping の転送は ufw が既定で許すので通る）
+- **並べて動かす**: Tailscale の設定には触らない。外すのは、確認が済んでから別に決める
+- **外に開けるポート**: ルーターで WireGuard の UDP を 1 つだけ転送する。WireGuard は、登録した鍵を持たない相手には応答しない
+- **中で届くポート**: Tailscale と違って ufw が効くので、`wg0` からは `local/vpn.conf` に書いたポートだけを許す。Docker が 0.0.0.0 に公開したポートだけは ufw を通らないので、§2.6 の 127.0.0.1 への bind で防ぐ。127.0.0.1 のサービスは、systemd の socket と `systemd-socket-proxyd` で、選んだものだけを VPN の中のアドレスに出す
+- **鍵**: サーバーの鍵と端末の登録は `/etc/wireguard`（root だけが読める）に置く。端末の秘密鍵は home に保存しない。端末ごとに事前共有鍵も使う
+- **残る依存**: 回線業者と、固定 IP でない場合の名前の更新（DDNS かドメイン）。VPS の中継は、外から届かない回線か、夜間にも入口が要るときに考える
+- **Tailscale を外す前に決めること**
+  - HTTPS（今は `tailscale serve --https`）。証明書には自分のドメインが要る
+  - agent-devkit のうち、Tailscale を前提にしている部分（ダッシュボードが受け付ける名前、開発中のアプリのプレビュー）
+  - air24 の Nix のキャッシュとビルダー、レジストリの接続先の名前
+  - SSH と mosh の ufw のルール（今は `tailscale0` から許している）
+- lab は対象にしない（大学のネットワークの決まりを確かめてから、別に考える）
+
 ## 3. 生活支援: life-os を育てる
 
 新しく作らず、自作の `life-os`（別リポジトリ。`lifeos/install.sh` の `LIFEOS_REPO`）を土台にする。life-os の決定事項は引き継ぐ。
@@ -172,7 +188,7 @@ life-os の変更点: `schedule.sleep_hours` を `[bedtime, wake]` にする。w
 ```
 life_infra/                 # home のホスト設定
 ├─ docs/design.md
-├─ host/                    # 常時稼働、sshd、dockerd、buildkitd、timer
+├─ host/                    # 常時稼働、sshd、dockerd、buildkitd、timer、WireGuard（vpn/）
 ├─ docker/                  # mirror / registry の compose
 ├─ nix/                     # flake: system-manager（harmonia、nix-ssh、nix.conf）+ home-manager
 ├─ lifeos/                  # life-os の常駐設定（systemd、install.sh）
